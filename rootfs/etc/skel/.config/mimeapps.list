@@ -1,0 +1,4 @@
+[Default Applications]
+text/html=chrome-worker.desktop
+x-scheme-handler/http=chrome-worker.desktop
+x-scheme-handler/https=chrome-worker.desktop

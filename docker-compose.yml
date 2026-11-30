@@ -1,0 +1,31 @@
+# Portainer stack for ONE worker. Create one stack per worker, e.g. "gui-worker-1".
+# Required env (Portainer > Stack > Environment variables): MCP_TOKEN, VNC_PASSWORD.
+# NPM: proxy host <stack>.kapko.eu -> <stack>-worker-1 : 8080, Websockets ON.
+services:
+  worker:
+    image: ${IMAGE:-ghcr.io/fabian-kapko/ubuntu-gui-worker:latest}
+    hostname: ${WORKER_NAME:-gui-worker}
+    restart: unless-stopped
+    shm_size: "2gb"
+    environment:
+      MCP_TOKEN: ${MCP_TOKEN:?set MCP_TOKEN}
+      VNC_PASSWORD: ${VNC_PASSWORD:?set VNC_PASSWORD}
+      WORKER_NAME: ${WORKER_NAME:-gui-worker}
+      RESOLUTION: ${RESOLUTION:-1600x900}
+      TZ: ${TZ:-Europe/Bratislava}
+    volumes:
+      - home:/home/worker
+    networks:
+      - proxy
+    deploy:
+      resources:
+        limits:
+          cpus: "${CPUS:-2}"
+          memory: ${MEMORY:-4g}
+
+volumes:
+  home:
+
+networks:
+  proxy:
+    external: true

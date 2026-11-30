@@ -1,0 +1,13 @@
+#!/bin/bash
+# Chrome launcher used by the desktop and by the MCP tools.
+# Remote debugging on 127.0.0.1:9222 lets the MCP "Browser" tool read and drive pages.
+export ACCESSIBILITY_ENABLED=1 GTK_A11Y=atspi
+BIN="${CHROME_BIN:-$(command -v google-chrome-stable || command -v google-chrome || command -v chromium)}"
+[ -z "$BIN" ] && { echo "no Chrome installed" >&2; exit 1; }
+FLAGS=(--remote-debugging-port=9222 --remote-debugging-address=127.0.0.1
+       --user-data-dir="$HOME/.config/chrome-worker"
+       --no-first-run --no-default-browser-check --disable-dev-shm-usage
+       --force-renderer-accessibility --password-store=basic
+       --start-maximized)
+[ "${CHROME_NO_SANDBOX:-1}" = "1" ] && FLAGS+=(--no-sandbox --test-type)
+exec "$BIN" "${FLAGS[@]}" "$@"
