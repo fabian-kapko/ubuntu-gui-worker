@@ -51,9 +51,19 @@ for real GUI work, `Screenshot` only when pixels matter.
 
 | Path | |
 |---|---|
-| `/mcp` | MCP, streamable HTTP (stateless, JSON responses). Auth: `Authorization: Bearer <MCP_TOKEN>` **or** `?token=<MCP_TOKEN>` (for clients that cannot send headers). Without a token: HTTP 401. |
-| `/` | noVNC web desktop, asks for `VNC_PASSWORD`. |
+| `/mcp` | MCP, streamable HTTP (stateless, JSON responses). If `MCP_TOKEN` is set: `Authorization: Bearer <MCP_TOKEN>` **or** `?token=<MCP_TOKEN>`, otherwise HTTP 401. If it is not set, no token check. |
+| `/` | noVNC web desktop; asks for `VNC_PASSWORD` if one is set. |
 | `/healthz` | `ok` (used by the Docker healthcheck). |
+
+Both secrets are **optional but recommended**. You can leave them out when something in front of the
+worker already authenticates every request, e.g. a **Nginx Proxy Manager access list with basic auth**
+(that is how the kapko.eu workers run). Never expose a worker with neither.
+
+| Protection | MCP client must send | Desktop |
+|---|---|---|
+| `MCP_TOKEN` + `VNC_PASSWORD` | `Authorization: Bearer <token>` or `?token=` | VNC password prompt |
+| NPM access list (basic auth), no token/password | `Authorization: Basic base64(user:pass)` | browser basic-auth prompt |
+| both | basic auth on the proxy; the token can go in `?token=` | both prompts |
 
 ## Spin up a worker
 
@@ -63,13 +73,16 @@ for real GUI work, `Screenshot` only when pixels matter.
 2. Paste [`docker-compose.yml`](docker-compose.yml) into the web editor (or use *Repository* with this repo).
 3. Environment variables:
    - `WORKER_NAME=gui-worker-1`
-   - `MCP_TOKEN=` output of `openssl rand -hex 32`
-   - `VNC_PASSWORD=` up to 8 characters (optional: if empty, one is generated on first start, printed in the container log and kept in `~/.vnc/password.txt`)
+   - `MCP_TOKEN=` output of `openssl rand -hex 32` (optional, recommended; skip it when using an NPM access list)
+   - `VNC_PASSWORD=` up to 8 characters (optional, recommended; empty = no VNC password)
    - optional: `RESOLUTION` (1600x900), `CPUS` (2), `MEMORY` (4g), `IMAGE`
 4. Deploy. The container joins the external `proxy` network and publishes no ports.
 5. **Nginx Proxy Manager → Proxy host**: `gui-worker-1.kapko.eu` → `http://gui-worker-1-worker-1:8080`,
    **Websockets support ON**, Block common exploits ON, SSL with the existing certificate, Force SSL.
    (Advanced: `proxy_read_timeout 3600s; proxy_buffering off;`)
+   **Access list** (required if you skipped `MCP_TOKEN`/`VNC_PASSWORD`): NPM → Access Lists → add one with
+   *Authorization* user(s) (basic auth) and select it on the proxy host. Check that the host then answers 401
+   without credentials.
 6. Check: `https://gui-worker-1.kapko.eu/healthz` → `ok`; open `https://gui-worker-1.kapko.eu/` for the desktop.
 
 ### B. Script (Portainer + NPM API)
@@ -83,7 +96,8 @@ python3 scripts/worker_ctl.py delete gui-worker-2      # also removes its volume
 ```
 
 `create` generates the MCP token and VNC password, prints them once and saves them to
-`gui-worker-2.worker.json`.
+`gui-worker-2.worker.json`. With `--access-list <name>` it puts the worker behind that existing NPM access
+list instead and sets no token/password (`--with-secrets` keeps both).
 
 ### C. Plain Docker (local test)
 
@@ -98,12 +112,15 @@ docker run -d --name gw --shm-size 2g -p 8080:8080 \
 - **Claude Code**: `claude mcp add --transport http gui-worker-1 https://gui-worker-1.kapko.eu/mcp --header "Authorization: Bearer <MCP_TOKEN>"`
 - **claude.ai custom connector** (no header support): URL `https://gui-worker-1.kapko.eu/mcp?token=<MCP_TOKEN>`
 - **Any MCP gateway** (e.g. the kapko.eu gateway): streamable HTTP, URL `/mcp`, header `Authorization: Bearer <MCP_TOKEN>`.
+- **Behind an NPM access list**: send `Authorization: Basic <base64 user:pass>` instead
+  (Claude Code: `--header "Authorization: Basic $(printf 'user:pass' | base64)"`).
 
 Smoke test from any machine with Python:
 
 ```bash
 pip install "mcp==1.30.0"
 python tests/smoke_test.py https://gui-worker-1.kapko.eu/mcp <MCP_TOKEN>
+python tests/smoke_test.py https://gui-worker-1.kapko.eu/mcp --basic=user:pass   # NPM access list, no token
 ```
 
 ## Image
@@ -118,8 +135,8 @@ Local build: `docker build -t ubuntu-gui-worker .`
 
 ## Security notes
 
-- Each worker has its own random `MCP_TOKEN`; anyone with it controls the desktop (and has sudo
-  inside the container). Treat it like a password. Rotate: change the env var, redeploy.
+- Whoever passes the auth (token or basic auth) controls the desktop and has sudo inside the container.
+  Use a per-worker `MCP_TOKEN`, an NPM access list, or both; never neither. Rotate: change it, redeploy.
 - The container is not privileged and has no Docker socket. Chrome runs with `--no-sandbox`
   (normal for Chrome in Docker); set `CHROME_NO_SANDBOX=0` if your host allows user namespaces.
 - VNC itself listens only on localhost inside the container; the outside sees only nginx :8080.

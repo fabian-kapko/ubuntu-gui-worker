@@ -1,7 +1,7 @@
 """End-to-end smoke test of a running worker over MCP.
 
     pip install "mcp==1.30.0"
-    python tests/smoke_test.py https://gui-worker-1.kapko.eu/mcp $MCP_TOKEN [--no-browser] [--page=URL]
+    python tests/smoke_test.py https://gui-worker-1.kapko.eu/mcp [MCP_TOKEN] [--basic=user:pass] [--no-browser] [--page=URL]
 
 Checks auth, lists tools, opens a terminal, types, takes a screenshot, runs a shell
 command, writes/reads a file, downloads a file and drives Chrome over CDP.
@@ -15,14 +15,14 @@ from mcp import ClientSession
 from mcp.client.streamable_http import streamablehttp_client
 
 
-async def main(url: str, token: str, browser: bool = True, page: str = "https://example.com/") -> int:
-    # 1. unauthenticated request must be rejected
+async def main(url: str, headers: dict, browser: bool = True, page: str = "https://example.com/") -> int:
+    # 1. a request without credentials must be rejected (token or proxy basic auth)
     r = httpx.post(url, json={}, timeout=15)
-    assert r.status_code == 401, f"expected 401 without token, got {r.status_code}"
-    print("auth: 401 without token OK")
+    assert r.status_code == 401, f"expected 401 without credentials, got {r.status_code}"
+    print("auth: 401 without credentials OK")
 
     fails = 0
-    async with streamablehttp_client(url, headers={"Authorization": f"Bearer {token}"}) as (rd, wr, _):
+    async with streamablehttp_client(url, headers=headers) as (rd, wr, _):
         async with ClientSession(rd, wr) as s:
             await s.initialize()
             tools = sorted(t.name for t in (await s.list_tools()).tools)
@@ -64,5 +64,15 @@ async def main(url: str, token: str, browser: bool = True, page: str = "https://
 
 
 if __name__ == "__main__":
-    page = next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--page=")), "https://example.com/")
-    sys.exit(asyncio.run(main(sys.argv[1], sys.argv[2], "--no-browser" not in sys.argv, page)))
+    import base64
+    opt = lambda name: next((a.split("=", 1)[1] for a in sys.argv if a.startswith(f"--{name}=")), None)
+    pos = [a for a in sys.argv[1:] if not a.startswith("--")]
+    hdrs = {}
+    if opt("basic"):
+        hdrs["Authorization"] = "Basic " + base64.b64encode(opt("basic").encode()).decode()
+    elif len(pos) > 1:
+        hdrs["Authorization"] = f"Bearer {pos[1]}"
+    url = pos[0]
+    if opt("basic") and len(pos) > 1:  # both layers: token goes in the query string
+        url += ("&" if "?" in url else "?") + f"token={pos[1]}"
+    sys.exit(asyncio.run(main(url, hdrs, "--no-browser" not in sys.argv, opt("page") or "https://example.com/")))

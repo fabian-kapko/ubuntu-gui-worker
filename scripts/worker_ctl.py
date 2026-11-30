@@ -13,7 +13,7 @@ Environment:
   WORKER_IMAGE         default ghcr.io/fabian-kapko/ubuntu-gui-worker:latest
 
 Usage:
-  worker_ctl.py create gui-worker-2 [--resolution 1600x900] [--cpus 2] [--memory 4g]
+  worker_ctl.py create gui-worker-2 [--access-list gui-workers [--with-secrets]] [--resolution 1600x900] [--cpus 2] [--memory 4g]
   worker_ctl.py list
   worker_ctl.py delete gui-worker-2 [--keep-volume]
 
@@ -96,12 +96,18 @@ class NPM:
                 return c["id"]
         return "new"
 
-    def create(self, domain, forward_host, port=8080):
+    def access_list_id(self, name):
+        for al in http("GET", f"{self.url}/api/nginx/access-lists", headers=self.h) or []:
+            if al["name"] == name:
+                return al["id"]
+        raise SystemExit(f"NPM access list '{name}' not found (create it in NPM first)")
+
+    def create(self, domain, forward_host, port=8080, access_list_id=0):
         cert = self.find_cert(domain)
         body = {
             "domain_names": [domain], "forward_scheme": "http", "forward_host": forward_host,
             "forward_port": port, "allow_websocket_upgrade": True, "block_exploits": True,
-            "caching_enabled": False, "access_list_id": 0, "certificate_id": cert,
+            "caching_enabled": False, "access_list_id": access_list_id, "certificate_id": cert,
             "ssl_forced": True, "http2_support": True, "hsts_enabled": False,
             "advanced_config": "proxy_read_timeout 3600s;\nproxy_buffering off;",
             "meta": {"letsencrypt_agree": True, "dns_challenge": False}, "locations": [],
@@ -123,10 +129,13 @@ def cmd_create(a):
     p = Portainer()
     if any(s["Name"] == a.name for s in p.stacks()):
         raise SystemExit(f"stack {a.name} already exists")
+    use_secrets = a.with_secrets or not a.access_list
+    if not use_secrets and not os.environ.get("NPM_URL"):
+        raise SystemExit("--access-list needs NPM_URL/NPM_EMAIL/NPM_PASSWORD (otherwise the worker would be unprotected)")
     env = {
         "WORKER_NAME": a.name,
-        "MCP_TOKEN": secrets.token_hex(32),
-        "VNC_PASSWORD": secrets.token_urlsafe(6)[:8],
+        "MCP_TOKEN": secrets.token_hex(32) if use_secrets else "",
+        "VNC_PASSWORD": secrets.token_urlsafe(6)[:8] if use_secrets else "",
         "RESOLUTION": a.resolution, "CPUS": str(a.cpus), "MEMORY": a.memory,
         "IMAGE": os.environ.get("WORKER_IMAGE", "ghcr.io/fabian-kapko/ubuntu-gui-worker:latest"),
     }
@@ -139,10 +148,13 @@ def cmd_create(a):
         if any(domain in h["domain_names"] for h in n.hosts()):
             print(f"  NPM host {domain} already exists, left as is")
         else:
-            h = n.create(domain, f"{a.name}-worker-1")
-            print(f"  NPM proxy host {h['id']} {domain} -> {a.name}-worker-1:8080")
+            al = n.access_list_id(a.access_list) if a.access_list else 0
+            h = n.create(domain, f"{a.name}-worker-1", access_list_id=al)
+            print(f"  NPM proxy host {h['id']} {domain} -> {a.name}-worker-1:8080"
+                  + (f" (access list {a.access_list})" if al else ""))
     info = {"name": a.name, "mcp_url": f"https://{domain}/mcp", "desktop_url": f"https://{domain}/",
-            "mcp_token": env["MCP_TOKEN"], "vnc_password": env["VNC_PASSWORD"], "stack_id": st["Id"]}
+            "mcp_token": env["MCP_TOKEN"] or None, "vnc_password": env["VNC_PASSWORD"] or None,
+            "access_list": a.access_list, "stack_id": st["Id"]}
     out = Path(f"{a.name}.worker.json")
     out.write_text(json.dumps(info, indent=2))
     print(json.dumps(info, indent=2))
@@ -151,8 +163,7 @@ def cmd_create(a):
 
 def cmd_list(a):
     p = Portainer()
-    rows = [s for s in p.stacks() if "ubuntu-gui-worker" in (s.get("Env") and json.dumps(s["Env"]) or "")
-            or any(e.get("name") == "MCP_TOKEN" for e in (s.get("Env") or []))]
+    rows = [s for s in p.stacks() if any(e.get("name") == "WORKER_NAME" for e in (s.get("Env") or []))]
     for s in rows:
         state = {1: "running", 2: "stopped"}.get(s.get("Status"), s.get("Status"))
         print(f"{s['Id']:>4}  {s['Name']:<24} {state:<8} https://{domain_for(s['Name'])}/mcp")
@@ -186,6 +197,9 @@ def main():
     c.add_argument("--resolution", default="1600x900")
     c.add_argument("--cpus", default="2")
     c.add_argument("--memory", default="4g")
+    c.add_argument("--access-list", help="existing NPM access list (basic auth) to protect the host; "
+                   "then no MCP token / VNC password is set")
+    c.add_argument("--with-secrets", action="store_true", help="set token + VNC password even with --access-list")
     sub.add_parser("list")
     d = sub.add_parser("delete")
     d.add_argument("name")

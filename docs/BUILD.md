@@ -24,6 +24,14 @@ workers and control them over MCP, like the Windows harness VM but disposable an
 | **Secrets only via env; unset before supervisord starts, the token goes to `/run/mcp.env` (0600) loaded only by the MCP process** | Desktop apps and Chrome don't inherit the token in their environment. |
 | **Image on GHCR via GitHub Actions** | Portainer just pulls; "Pull and redeploy" updates a worker. |
 
+## Auth modes (changed 2026-11-30, Fabián's request)
+
+`MCP_TOKEN` and `VNC_PASSWORD` are optional (recommended). Without a token the MCP server accepts every
+request; without a VNC password Xvnc runs with `-SecurityTypes None`. On kapko.eu the workers run with
+neither and are protected by a Nginx Proxy Manager access list with basic auth on the proxy host, so one
+set of credentials (kept in Bitwarden) covers MCP and the web desktop. Never run a worker reachable from
+outside with no protection at all.
+
 ## Problems hit while building (and fixes)
 
 1. `pip` failed behind the build sandbox's TLS-intercepting proxy → optional BuildKit secret `extra_ca` sets `PIP_CERT`. Not needed on GitHub Actions or the homelab.

@@ -663,8 +663,8 @@ class BearerAuth:
 def main() -> None:
     # Read the token, then drop it from the environment so Shell/App children never inherit it.
     token = os.environ.pop("MCP_TOKEN", "")
-    if not token and os.environ.get("MCP_ALLOW_NOAUTH") != "1":
-        raise SystemExit("MCP_TOKEN missing")
+    if not token:
+        print("WARNING: MCP_TOKEN not set, /mcp accepts every request (protect it in front, e.g. NPM access list)")
     app = BearerAuth(mcp.streamable_http_app(), token)
     uvicorn.run(app, host="127.0.0.1", port=8000, log_level="info", proxy_headers=True,
                 forwarded_allow_ips="127.0.0.1")

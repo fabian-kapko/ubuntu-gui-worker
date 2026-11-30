@@ -1,5 +1,6 @@
 # Portainer stack for ONE worker. Create one stack per worker, e.g. "gui-worker-1".
-# Required env (Portainer > Stack > Environment variables): MCP_TOKEN. Optional: VNC_PASSWORD, WORKER_NAME, RESOLUTION, CPUS, MEMORY.
+# Env (Portainer > Stack > Environment variables), all optional: MCP_TOKEN and VNC_PASSWORD (recommended,
+# unless an NPM access list with basic auth protects the host), WORKER_NAME, RESOLUTION, CPUS, MEMORY, IMAGE.
 # NPM: proxy host <stack>.kapko.eu -> <stack>-worker-1 : 8080, Websockets ON.
 services:
   worker:
@@ -8,8 +9,8 @@ services:
     restart: unless-stopped
     shm_size: "2gb"
     environment:
-      MCP_TOKEN: ${MCP_TOKEN:?set MCP_TOKEN}
-      VNC_PASSWORD: ${VNC_PASSWORD:-}   # empty = generate once, see container log / ~/.vnc/password.txt
+      MCP_TOKEN: ${MCP_TOKEN:-}         # optional, recommended unless an NPM access list protects the host
+      VNC_PASSWORD: ${VNC_PASSWORD:-}   # optional, recommended; empty = no VNC password
       WORKER_NAME: ${WORKER_NAME:-gui-worker}
       RESOLUTION: ${RESOLUTION:-1600x900}
       TZ: ${TZ:-Europe/Bratislava}
