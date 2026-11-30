@@ -64,7 +64,7 @@ for real GUI work, `Screenshot` only when pixels matter.
 3. Environment variables:
    - `WORKER_NAME=gui-worker-1`
    - `MCP_TOKEN=` output of `openssl rand -hex 32`
-   - `VNC_PASSWORD=` up to 8 characters
+   - `VNC_PASSWORD=` up to 8 characters (optional: if empty, one is generated on first start, printed in the container log and kept in `~/.vnc/password.txt`)
    - optional: `RESOLUTION` (1600x900), `CPUS` (2), `MEMORY` (4g), `IMAGE`
 4. Deploy. The container joins the external `proxy` network and publishes no ports.
 5. **Nginx Proxy Manager → Proxy host**: `gui-worker-1.kapko.eu` → `http://gui-worker-1-worker-1:8080`,

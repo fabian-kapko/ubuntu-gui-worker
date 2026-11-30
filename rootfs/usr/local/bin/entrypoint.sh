@@ -14,12 +14,17 @@ if [ -z "${MCP_TOKEN:-}" ]; then
     exit 1
   fi
 fi
-if [ -z "${VNC_PASSWORD:-}" ]; then
-  VNC_PASSWORD=$(head -c 12 /dev/urandom | base64 | tr -dc 'a-zA-Z0-9' | head -c 8)
-  echo "[entrypoint] VNC_PASSWORD not set, generated one for this run: ${VNC_PASSWORD}"
-fi
-
 H=/home/worker
+PWFILE="$H/.vnc/password.txt"
+if [ -z "${VNC_PASSWORD:-}" ]; then
+  # No password given: reuse the one generated on first start (kept in the home volume).
+  if [ -s "$PWFILE" ]; then
+    VNC_PASSWORD=$(cat "$PWFILE")
+  else
+    VNC_PASSWORD=$(head -c 32 /dev/urandom | base64 | tr -dc 'a-zA-Z0-9' | head -c 8)
+    echo "[entrypoint] VNC_PASSWORD not set, generated one (saved in ~/.vnc/password.txt): ${VNC_PASSWORD}"
+  fi
+fi
 # The home dir is a volume: seed it on first start, keep it afterwards.
 if [ ! -f "$H/.worker-initialized" ]; then
   cp -rn /etc/skel/. "$H/" 2>/dev/null || true
@@ -28,7 +33,8 @@ if [ ! -f "$H/.worker-initialized" ]; then
 fi
 mkdir -p "$H/.vnc"
 echo "$VNC_PASSWORD" | vncpasswd -f > "$H/.vnc/passwd"
-chmod 600 "$H/.vnc/passwd"
+printf '%s' "$VNC_PASSWORD" > "$PWFILE"
+chmod 600 "$H/.vnc/passwd" "$PWFILE"
 chown -R worker:worker "$H"
 
 # Stale X locks from a previous container run on the same volume/host.
